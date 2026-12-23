@@ -57,7 +57,9 @@ pub fn subscription() -> Subscription<Message> {
                         Ok(stream) => stream,
                         Err(why) => {
                             tracing::error!("greetd IPC socket connection failed: {why:?}");
-                            _ = sender.send(Message::Socket(SocketState::Error(Arc::new(why))));
+                            _ = sender
+                                .send(Message::Socket(SocketState::Error(Arc::new(why))))
+                                .await;
 
                             break;
                         }

@@ -136,10 +136,11 @@ pub async fn handler(msg_tx: &mut mpsc::Sender<Message>) -> Result<(), Box<dyn E
                     }
                 }
             },
-            _ = lock.next() =>  {
+            // `None` means the bus connection is gone, which must never unlock the screen
+            Some(_) = lock.next() =>  {
             tracing::info!("logind lock");
             msg_tx.send(Message::Lock).await?;
-        }, _ = unlock.next() => {
+        }, Some(_) = unlock.next() => {
             tracing::info!("logind unlock");
             msg_tx.send(Message::Unlock).await?;
         });
