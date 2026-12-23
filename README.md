@@ -1,4 +1,4 @@
-# cosmic-tahoe-greeter
+# cosmic-tahoe-glass-login
 
 A macOS-inspired login screen and lock screen for the [COSMIC desktop](https://github.com/pop-os/cosmic-epoch) on Pop!_OS 26.04.
 
@@ -22,7 +22,14 @@ It is a small patch on top of System76's own [cosmic-greeter](https://github.com
 
 ## Before you install
 
-This replaces the screen you log in with. Read [If something goes wrong](#if-something-goes-wrong) first and keep it open on your phone.
+> [!WARNING]
+> **This is an early, experimental project and may have bugs. Use it at your own risk.**
+> It replaces the screen you log in with, so a bug could stop you from logging in normally. It comes with no warranty, as the [license](LICENSE) explains.
+
+- Back up your important files.
+- Read [If something goes wrong](#if-something-goes-wrong) and keep it open on your phone.
+- Check that you can open a text login with `Ctrl`+`Alt`+`F3` and sign in there. You will need it if the login screen fails.
+- Do not install it on a work computer, or on any computer you cannot afford to be locked out of.
 
 It was made for the `cosmic-greeter` version named in [`UPSTREAM`](UPSTREAM). The installer stops if yours is different.
 
