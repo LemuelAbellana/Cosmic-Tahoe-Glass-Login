@@ -54,8 +54,9 @@ use wayland_client::Proxy;
 use wayland_client::protocol::wl_output::WlOutput;
 use zbus::{Connection, proxy};
 
-use crate::common::{self, Common, DEFAULT_MENU_ITEM_HEIGHT, MAX_WIDTH};
+use crate::common::{self, Common, DEFAULT_MENU_ITEM_HEIGHT};
 use crate::fl;
+use crate::tahoe::{self, centered};
 
 static USERNAME_ID: LazyLock<iced::id::Id> = LazyLock::new(|| iced::id::Id::new("username-id"));
 
@@ -499,45 +500,14 @@ impl App {
     }
 
     fn menu(&self, id: SurfaceId) -> Element<'_, Message> {
-        let window_width = self
-            .common
-            .window_size
-            .get(&id)
-            .map(|s| s.width)
-            .unwrap_or(MAX_WIDTH);
-        let menu_width = if window_width > MAX_WIDTH {
-            MAX_WIDTH
-        } else {
-            window_width
-        };
-        let left_element = {
-            let military_time = self
-                .selected_username
-                .data_idx
-                .and_then(|i| self.flags.user_datas.get(i))
-                .map(|user_data| user_data.time_applet_config.military_time)
-                .unwrap_or_default();
-            let date_time_column = self.common.time.date_time_widget(military_time);
+        let military_time = self
+            .selected_username
+            .data_idx
+            .and_then(|i| self.flags.user_datas.get(i))
+            .map(|user_data| user_data.time_applet_config.military_time)
+            .unwrap_or_default();
 
-            let mut status_row = widget::row::with_capacity(2)
-                .padding(16.0)
-                .spacing(12.0)
-                .align_y(Alignment::Center);
-
-            if let Some(network_icon) = self.common.network_icon_opt.as_ref() {
-                status_row = status_row.push(network_icon.clone());
-            }
-
-            if let Some((power_icon, power_percent)) = &self.common.power_info_opt {
-                status_row = status_row.push(
-                    iced::widget::row![
-                        power_icon.clone(),
-                        widget::text(format!("{:.0}%", power_percent)),
-                    ]
-                    .align_y(Alignment::Center),
-                );
-            }
-
+        let top_bar = {
             //TODO: move code for custom dropdowns to libcosmic
             fn menu_checklist<'a>(
                 label: impl Into<std::borrow::Cow<'a, str>> + 'a,
@@ -605,7 +575,9 @@ impl App {
                 }
             };
 
-            let mut input_button = widget::popover(
+            // Tooltips go inside the popovers: an open popover hides its content's overlays, so the
+            // tooltip cannot cover the menu.
+            let mut input_button = widget::popover(widget::tooltip(
                 widget::container(
                     widget::button::custom(
                         widget::text(
@@ -619,11 +591,14 @@ impl App {
                         .height(16)
                         .center(),
                     )
-                    .padding(12.0)
+                    .padding(8.0)
+                    .class(tahoe::flat_button())
                     .on_press(Message::DropdownToggle(Dropdown::Keyboard)),
                 )
                 .max_width(80),
-            )
+                text(fl!("keyboard-layout")),
+                widget::tooltip::Position::Bottom,
+            ))
             .position(widget::popover::Position::Bottom);
             if matches!(self.dropdown_opt, Some(Dropdown::Keyboard)) {
                 let mut items = Vec::with_capacity(self.common.active_layouts.len());
@@ -637,11 +612,14 @@ impl App {
                 input_button = input_button.popup(dropdown_menu(items));
             }
 
-            let mut user_button = widget::popover(
+            let mut user_button = widget::popover(widget::tooltip(
                 widget::button::custom(widget::icon::from_name("system-users-symbolic"))
-                    .padding(12.0)
+                    .padding(8.0)
+                    .class(tahoe::flat_button())
                     .on_press(Message::DropdownToggle(Dropdown::User)),
-            )
+                text(fl!("user")),
+                widget::tooltip::Position::Bottom,
+            ))
             .position(widget::popover::Position::Bottom);
             if matches!(self.dropdown_opt, Some(Dropdown::User)) {
                 let mut items = Vec::with_capacity(self.usernames.len());
@@ -677,11 +655,14 @@ impl App {
                 user_button = user_button.popup(items);
             }
 
-            let mut session_button = widget::popover(
+            let mut session_button = widget::popover(widget::tooltip(
                 widget::button::custom(widget::icon::from_name("application-menu-symbolic"))
-                    .padding(12.0)
+                    .padding(8.0)
+                    .class(tahoe::flat_button())
                     .on_press(Message::DropdownToggle(Dropdown::Session)),
-            )
+                text(fl!("session")),
+                widget::tooltip::Position::Bottom,
+            ))
             .position(widget::popover::Position::Bottom);
             if matches!(self.dropdown_opt, Some(Dropdown::Session)) {
                 let mut items = Vec::with_capacity(self.session_names.len());
@@ -696,13 +677,16 @@ impl App {
             }
 
             // Accessibility menu as a popup dialog
-            let mut accessibility_dropdown = widget::popover(
+            let mut accessibility_dropdown = widget::popover(widget::tooltip(
                 widget::button::custom(widget::icon::from_name(
                     "applications-accessibility-symbolic",
                 ))
-                .padding(12.0)
+                .padding(8.0)
+                .class(tahoe::flat_button())
                 .on_press(Message::DropdownToggle(Dropdown::Accessibility)),
-            )
+                text(fl!("accessibility")),
+                widget::tooltip::Position::Bottom,
+            ))
             .position(widget::popover::Position::Bottom);
 
             if matches!(self.dropdown_opt, Some(Dropdown::Accessibility)) {
@@ -732,90 +716,43 @@ impl App {
 
             let accessibility_button = accessibility_dropdown;
 
-            let mut button_row = iced::widget::row![
-                widget::tooltip(
-                    accessibility_button,
-                    text(fl!("accessibility")),
-                    widget::tooltip::Position::Top
-                ),
-                widget::tooltip(
+            let mut top_bar = widget::row::with_capacity(8)
+                .spacing(6.0)
+                .align_y(Alignment::Center)
+                .push(widget::space::horizontal())
+                .push(accessibility_button)
+                .push(widget::tooltip(
                     widget::button::custom(widget::icon::from_name("input-keyboard-symbolic"))
-                        .padding(12.0)
+                        .padding(8.0)
+                        .class(tahoe::flat_button())
                         .on_press(Message::Common(common::Message::OnScreenKeyboard)),
                     text(fl!("on-screen-keyboard")),
-                    widget::tooltip::Position::Top,
-                ),
-                widget::tooltip(
-                    input_button,
-                    text(fl!("keyboard-layout")),
-                    widget::tooltip::Position::Top
-                ),
-                widget::tooltip(
-                    user_button,
-                    text(fl!("user")),
-                    widget::tooltip::Position::Top
-                ),
-                widget::tooltip(
-                    session_button,
-                    text(fl!("session")),
-                    widget::tooltip::Position::Top
-                ),
-            ];
-            if self.flags.logind_available {
-                button_row = button_row
-                    .push(widget::tooltip(
-                        widget::button::custom(widget::icon::from_name("system-suspend-symbolic"))
-                            .padding(12.0)
-                            .on_press(Message::Suspend),
-                        text(fl!("suspend")),
-                        widget::tooltip::Position::Top,
-                    ))
-                    .push(widget::tooltip(
-                        widget::button::custom(widget::icon::from_name("system-reboot-symbolic"))
-                            .padding(12.0)
-                            .on_press(Message::Restart),
-                        text(fl!("restart")),
-                        widget::tooltip::Position::Top,
-                    ))
-                    .push(widget::tooltip(
-                        widget::button::custom(widget::icon::from_name("system-shutdown-symbolic"))
-                            .padding(12.0)
-                            .on_press(Message::Shutdown),
-                        text(fl!("shutdown")),
-                        widget::tooltip::Position::Top,
-                    ));
+                    widget::tooltip::Position::Bottom,
+                ))
+                .push(input_button)
+                .push(user_button)
+                .push(session_button);
+            if let Some(network_icon) = self.common.network_icon_opt.as_ref() {
+                top_bar = top_bar.push(network_icon.clone());
             }
-            let button_row = button_row.padding([16.0, 0.0, 0.0, 0.0]).spacing(8.0);
-
-            widget::container(iced::widget::column![
-                date_time_column,
-                widget::divider::horizontal::default().width(Length::Fixed(menu_width / 2. - 16.)),
-                status_row,
-                widget::divider::horizontal::default().width(Length::Fixed(menu_width / 2. - 16.)),
-                button_row,
-            ])
-            .align_x(Alignment::Start)
+            if let Some((power_icon, power_percent)) = &self.common.power_info_opt {
+                top_bar = top_bar.push(
+                    iced::widget::row![
+                        power_icon.clone(),
+                        widget::text(format!("{:.0}%", power_percent)).size(14.0),
+                    ]
+                    .spacing(4.0)
+                    .align_y(Alignment::Center),
+                );
+            }
+            top_bar.padding([12.0, 24.0]).width(Length::Fill)
         };
 
-        let right_element = {
+        let login = {
             let mut column = widget::column::with_capacity(5)
                 .spacing(12.0)
-                .max_width(280.0);
-
-            let military_time = self
-                .selected_username
-                .data_idx
-                .and_then(|i| self.flags.user_datas.get(i))
-                .map(|user_data| user_data.time_applet_config.military_time)
-                .unwrap_or_default();
-            let space_height = match military_time {
-                true => 63.0,
-                false => 10.0,
-            };
-
-            // Add top spacing for better visual appearance
-            // Bottom of the password text input field should align with bottom of time widget
-            column = column.push(widget::space::vertical().height(Length::Fixed(space_height)));
+                .align_x(Alignment::Center)
+                .width(Length::Fixed(tahoe::PILL_W));
 
             match &self.socket_state {
                 SocketState::Pending => {
@@ -830,48 +767,30 @@ impl App {
                     {
                         if !self.entering_name && user_data.name == self.selected_username.username
                         {
-                            // Display user icon or empty transparent box
-                            if let Some(icon_handle) = user_icon {
-                                column = column.push(
-                                    widget::container(
-                                        widget::image(icon_handle)
-                                            .width(Length::Fixed(78.0))
-                                            .height(Length::Fixed(78.0))
-                                            .content_fit(iced::ContentFit::Fill),
-                                    )
-                                    .padding(0.0)
-                                    .width(Length::Fill)
-                                    .height(Length::Fixed(78.0))
-                                    .align_x(Alignment::Center),
-                                );
-                            } else {
-                                // Empty transparent box for users without icons
-                                column = column.push(
-                                    widget::container(
-                                        widget::space::horizontal().width(Length::Fixed(78.0)),
-                                    )
-                                    .padding(0.0)
-                                    .width(Length::Fill)
-                                    .height(Length::Fixed(78.0))
-                                    .align_x(Alignment::Center),
-                                );
-                            }
+                            column = column.push(tahoe::avatar(user_icon.as_ref(), 84.0));
                             column = column.push(
-                                widget::container(widget::text::title4(&user_data.full_name))
-                                    .width(Length::Fill)
-                                    .align_x(Alignment::Center),
+                                centered(&user_data.full_name)
+                                    .size(19.0)
+                                    .font(cosmic::font::semibold())
+                                    .class(theme::Text::Color(tahoe::FG)),
                             );
                         }
                     }
                     if self.entering_name {
                         column = column.push(
-                            widget::text_input(
-                                fl!("type-username"),
-                                self.selected_username.username.as_str(),
-                            )
-                            .id(USERNAME_ID.clone())
-                            .on_input(|input| Message::EnterUser(false, input))
-                            .on_submit(Message::Username),
+                            self.common.blur_behind(
+                                id,
+                                widget::text_input(
+                                    fl!("type-username"),
+                                    self.selected_username.username.as_str(),
+                                )
+                                .id(USERNAME_ID.clone())
+                                .style(tahoe::pill_input())
+                                .width(Length::Fixed(tahoe::PILL_W))
+                                .padding([8.0, 16.0])
+                                .on_input(|input| Message::EnterUser(false, input))
+                                .on_submit(Message::Username),
+                            ),
                         )
                     }
 
@@ -879,54 +798,61 @@ impl App {
                         && !self.entering_name
                         && let Some(value) = value_opt
                     {
-                        // Only show password input when not authenticating
+                        let text_input_id = self
+                            .common
+                            .surface_names
+                            .get(&id)
+                            .and_then(|id| self.common.text_input_ids.get(id))
+                            .cloned()
+                            .unwrap_or_else(|| cosmic::widget::Id::new("text_input"));
+                        let mut text_input = widget::secure_input(
+                            prompt.clone(),
+                            value.as_str(),
+                            // Toggling sends a prompt message, which would cancel authentication
+                            (!self.authenticating).then(|| {
+                                common::Message::Prompt(
+                                    prompt.clone(),
+                                    !*secret,
+                                    Some(value.clone()),
+                                )
+                                .into()
+                            }),
+                            *secret,
+                        )
+                        .id(text_input_id);
+
+                        // Don't allow input when authenticating
                         if !self.authenticating {
-                            let text_input_id = self
-                                .common
-                                .surface_names
-                                .get(&id)
-                                .and_then(|id| self.common.text_input_ids.get(id))
-                                .cloned()
-                                .unwrap_or_else(|| cosmic::widget::Id::new("text_input"));
-                            let mut text_input = widget::secure_input(
-                                prompt.clone(),
-                                value.as_str(),
-                                Some(
-                                    common::Message::Prompt(
-                                        prompt.clone(),
-                                        !*secret,
-                                        Some(value.clone()),
-                                    )
-                                    .into(),
-                                ),
-                                *secret,
-                            )
-                            .id(text_input_id)
-                            .on_input(|input| {
-                                common::Message::Prompt(prompt.clone(), *secret, Some(input)).into()
-                            })
-                            .on_submit(|v| Message::Auth(Some(v)));
+                            text_input = text_input
+                                .on_input(|input| {
+                                    common::Message::Prompt(prompt.clone(), *secret, Some(input))
+                                        .into()
+                                })
+                                .on_submit(|v| Message::Auth(Some(v)));
+                        }
 
-                            if let Some(text_input_id) = self
-                                .common
-                                .surface_names
-                                .get(&id)
-                                .and_then(|id| self.common.text_input_ids.get(id))
-                            {
-                                text_input = text_input.id(text_input_id.clone());
-                            }
+                        if let Some(text_input_id) = self
+                            .common
+                            .surface_names
+                            .get(&id)
+                            .and_then(|id| self.common.text_input_ids.get(id))
+                        {
+                            text_input = text_input.id(text_input_id.clone());
+                        }
 
-                            if *secret {
-                                text_input = text_input.password()
-                            }
+                        if *secret {
+                            text_input = text_input.password()
+                        }
+                        let text_input = text_input
+                            .style(tahoe::pill_input())
+                            .width(Length::Fixed(tahoe::PILL_W))
+                            .padding([8.0, 16.0]);
+                        column = column.push(self.common.blur_behind(id, text_input));
 
-                            column = column.push(text_input);
-
-                            if self.common.caps_lock {
-                                column = column.push(widget::text(fl!("caps-lock")));
-                            } else if self.common.error_opt.is_none() {
-                                column = column.push(widget::text(""));
-                            }
+                        if self.common.caps_lock && !self.authenticating {
+                            column = column.push(centered(fl!("caps-lock")));
+                        } else if self.common.error_opt.is_none() {
+                            column = column.push(widget::text(""));
                         }
                     }
                 }
@@ -955,10 +881,7 @@ impl App {
                     .align_x(Alignment::Center),
                 );
             } else if let Some(error) = &self.common.error_opt {
-                column = column.push(
-                    widget::text(error)
-                        .class(theme::Text::Color(iced::Color::from_rgb(1.0, 0.0, 0.0))),
-                );
+                column = column.push(centered(error).class(theme::Text::Color(tahoe::FG)));
                 if !self.common.caps_lock {
                     column = column.push(widget::text(""));
                 }
@@ -967,19 +890,14 @@ impl App {
             }
 
             // PAM info messages (`PAM_TEXT_INFO`), e.g. the pam_faillock lockout notice.
-            // Always pushed as a single widget so the number of children stays constant.
-            let mut infos = widget::column::with_capacity(self.auth_infos.len()).spacing(4.0);
             if !self.entering_name {
                 for info in &self.auth_infos {
-                    infos = infos.push(widget::text(info).width(Length::Fill));
+                    column = column.push(centered(info));
                 }
             }
-            column = column.push(infos);
 
             id_container(
-                widget::container(column)
-                    .align_x(Alignment::Center)
-                    .width(Length::Fill),
+                column,
                 if self.entering_name {
                     iced::id::Id::new("entering_name")
                 } else {
@@ -988,43 +906,39 @@ impl App {
             )
         };
 
-        let menu = widget::layer_container(
-            iced::widget::row![left_element, right_element].align_y(Alignment::Start),
-        )
-        .layer(cosmic::cosmic_theme::Layer::Background)
-        .padding(16)
-        .class(cosmic::theme::Container::Custom(Box::new(
-            |theme: &cosmic::Theme| {
-                // Use background appearance as the base
-                let mut appearance =
-                    widget::container::Catalog::style(theme, &cosmic::theme::Container::Background);
-                appearance.background = Some(iced::Background::Color(
-                    // TODO if we can use popups instead of subsurfaces for the greeter and the lockscreen
-                    // then we can allow transparency
-                    theme.cosmic().background(theme.transparent).base.into(),
-                ));
-                appearance.border = iced::Border::default().rounded(16);
-                appearance
-            },
-        )))
-        .width(Length::Fixed(MAX_WIDTH));
-        let menu = if let Some(t) = self.common.rectangle_tracker.as_ref() {
-            Element::from(t.container((id, false), menu))
-        } else {
-            menu.into()
-        };
-        let menu = widget::container(widget::column::with_children(vec![
-            widget::space::vertical()
-                .height(Length::FillPortion(1))
-                .into(),
-            menu,
-            widget::space::vertical()
-                .height(Length::FillPortion(4))
-                .into(),
-        ]))
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .align_x(Alignment::Center);
+        let mut bottom = widget::column::with_capacity(2)
+            .align_x(Alignment::Center)
+            .spacing(18.0)
+            .push(login);
+        if self.flags.logind_available {
+            bottom = bottom.push(
+                widget::row::with_capacity(3)
+                    .spacing(8.0)
+                    .push(tahoe::power_button(
+                        "system-suspend-symbolic",
+                        fl!("suspend"),
+                        Message::Suspend,
+                    ))
+                    .push(tahoe::power_button(
+                        "system-reboot-symbolic",
+                        fl!("restart"),
+                        Message::Restart,
+                    ))
+                    .push(tahoe::power_button(
+                        "system-shutdown-symbolic",
+                        fl!("shutdown"),
+                        Message::Shutdown,
+                    )),
+            );
+        }
+
+        let menu = tahoe::page(
+            self.common.output_height(id),
+            top_bar,
+            self.common.time.format_date(),
+            self.common.time.format_time(military_time),
+            bottom,
+        );
 
         // TODO make these opaque?
         let popover = widget::popover(menu).modal(true);
@@ -1127,7 +1041,7 @@ impl App {
             tracing::error!("failed to set keyboard_config: {err}");
         }
     }
-    
+
     fn update_user_data(&mut self) -> Task<Message> {
         let user_data = match self
             .selected_username
@@ -1335,17 +1249,8 @@ impl cosmic::Application for App {
                         let unwrapped_size = size
                             .map(|s| (s.0.unwrap_or(1920), s.1.unwrap_or(1080)))
                             .unwrap_or((1920, 1080));
-                        let (loc, sub_size) = if unwrapped_size.0 as f32 > MAX_WIDTH {
-                            (
-                                Point::new((unwrapped_size.0 as f32 - MAX_WIDTH) / 2., 32.),
-                                Size::new(MAX_WIDTH, unwrapped_size.1 as f32 - 32.),
-                            )
-                        } else {
-                            (
-                                Point::new(0., 32.),
-                                Size::new(unwrapped_size.0 as f32, unwrapped_size.1 as f32 - 32.),
-                            )
-                        };
+                        let loc = Point::ORIGIN;
+                        let sub_size = Size::new(unwrapped_size.0 as f32, unwrapped_size.1 as f32);
                         self.common.window_size.insert(
                             surface_id,
                             Size::new(unwrapped_size.0 as f32, unwrapped_size.1 as f32),
@@ -1711,7 +1616,8 @@ impl cosmic::Application for App {
                 }
                 self.common.current_keyboard_layout = layout_i;
                 if self.dropdown_opt == Some(Dropdown::Keyboard) {
-                    self.dropdown_opt = None
+                    self.dropdown_opt = None;
+                    return self.common.dropdown_blur_rects(false);
                 }
             }
             Message::Suspend => {
@@ -1982,12 +1888,19 @@ impl cosmic::Application for App {
                     tracing::error!("Failed to find subsurface menu id");
                     return Task::none();
                 };
-                let loc = if size.width > MAX_WIDTH {
-                    Point::new((size.width - MAX_WIDTH) / 2., 32.)
-                } else {
-                    Point::new(0., 32.)
-                };
-                return reposition_subsurface(*subsurface_id, loc.x as i32, loc.y as i32);
+                // The output can change size after the menu is created (rotation, scale).
+                if let Some(rect) = self
+                    .common
+                    .subsurface_outputs
+                    .get(subsurface_id)
+                    .and_then(|output| self.common.subsurface_rects.get_mut(output))
+                {
+                    *rect = Rectangle::new(Point::ORIGIN, size);
+                }
+                return Task::batch([
+                    reposition_subsurface(*subsurface_id, 0, 0),
+                    iced::window::resize(*subsurface_id, size),
+                ]);
             }
         }
         Task::none()

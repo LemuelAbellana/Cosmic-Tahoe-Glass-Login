@@ -1,5 +1,4 @@
-use cosmic::widget::{column, text};
-use cosmic::{Element, Task, style};
+use cosmic::Task;
 use icu::datetime::input::DateTime;
 use icu::datetime::options::TimePrecision;
 use icu::datetime::{DateTimeFormatter, DateTimeFormatterPreferences, fieldsets};
@@ -77,12 +76,13 @@ impl Time {
     }
 
     pub fn format_time(&self, military_time: bool) -> String {
+        if !military_time {
+            // Without the day period (AM/PM), which is too wide next to the large digits
+            return self.now.strftime("%-I:%M").to_string();
+        }
+
         let mut prefs = DateTimeFormatterPreferences::from(&self.locale);
-        prefs.hour_cycle = Some(if military_time {
-            HourCycle::H23
-        } else {
-            HourCycle::H12
-        });
+        prefs.hour_cycle = Some(HourCycle::H23);
         let dtf = DateTimeFormatter::try_new(
             prefs,
             fieldsets::T::medium().with_time_precision(TimePrecision::Minute),
@@ -90,20 +90,6 @@ impl Time {
         .unwrap();
         dtf.format(&DateTime::convert_from(self.now.datetime()))
             .to_string()
-    }
-
-    pub fn date_time_widget<'a, M: 'a>(&self, military_time: bool) -> Element<'a, M> {
-        Element::from(
-            column::with_capacity(2)
-                .padding(16.)
-                .spacing(12.0)
-                .push(text::title2(self.format_date()).class(style::Text::Accent))
-                .push(
-                    text(self.format_time(military_time))
-                        .size(if military_time { 112. } else { 75. })
-                        .class(style::Text::Accent),
-                ),
-        )
     }
 }
 
@@ -136,4 +122,22 @@ pub fn tick() -> Task<()> {
             }
         }
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Time;
+
+    #[test]
+    fn twelve_hour_time_has_no_day_period() {
+        let time = |now: &str| Time {
+            locale: "en-US".parse().unwrap(),
+            timezone: None,
+            now: now.parse().unwrap(),
+        };
+
+        assert_eq!(time("2026-01-01T00:05[UTC]").format_time(false), "12:05");
+        assert_eq!(time("2026-01-01T15:45[UTC]").format_time(false), "3:45");
+        assert_eq!(time("2026-01-01T15:45[UTC]").format_time(true), "15:45");
+    }
 }

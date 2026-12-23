@@ -50,6 +50,9 @@ frontend for greetd which can be run inside of cosmic-comp.
 
 Project home page: https://github.com/pop-os/cosmic-greeter
 
+This is a modified version. Please report issues with it to
+https://github.com/LemuelAbellana/Cosmic-Tahoe-Glass-Login
+
 Options:
   -h, --help     Show this message
   -v, --version  Show the version of cosmic-greeter"#

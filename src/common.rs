@@ -1,3 +1,4 @@
+use cosmic::Element;
 use cosmic::app::{Core, Task};
 use cosmic::iced::core::SmolStr;
 use cosmic::iced::event::wayland::{Event as WaylandEvent, OutputEvent, SessionLockEvent};
@@ -20,7 +21,6 @@ use wayland_client::{Connection, Proxy};
 
 use crate::keyboard_layout_wayland;
 
-pub const MAX_WIDTH: f32 = 866.;
 pub const DEFAULT_MENU_ITEM_HEIGHT: f32 = 36.;
 
 #[derive(Debug, Clone, Eq, PartialEq)]
@@ -391,6 +391,26 @@ impl<M: From<Message> + Send + 'static> Common<M> {
         )
     }
 
+    /// Logical height of the output covered by the menu subsurface `id`.
+    pub fn output_height(&self, id: SurfaceId) -> f32 {
+        self.subsurface_outputs
+            .get(&id)
+            .and_then(|output| self.subsurface_rects.get(output))
+            .map_or(1080.0, |rect| rect.height)
+    }
+
+    /// Blurs the wallpaper behind `content`, replacing the area blurred before on this surface.
+    pub fn blur_behind<'a, N: 'static>(
+        &self,
+        id: SurfaceId,
+        content: impl Into<Element<'a, N>>,
+    ) -> Element<'a, N> {
+        match &self.rectangle_tracker {
+            Some(tracker) => tracker.container((id, false), content).into(),
+            None => content.into(),
+        }
+    }
+
     pub fn blur_rects(&mut self, id: SurfaceId) -> Task<M> {
         if let Some(output) = self.subsurface_outputs.get(&id)
             && let Some(rect) = self.subsurface_rects.get(output)
@@ -401,11 +421,12 @@ impl<M: From<Message> + Send + 'static> Common<M> {
                 let mut offset_rect = *rect;
                 offset_rect.x += x;
                 offset_rect.y += y;
+                // Half of tahoe::PILL_H
                 let rad = CornerRadius {
-                    top_left: 16,
-                    top_right: 16,
-                    bottom_left: 16,
-                    bottom_right: 16,
+                    top_left: 18,
+                    top_right: 18,
+                    bottom_left: 18,
+                    bottom_right: 18,
                 };
                 let mut rects = rounded_rect_strips(offset_rect, rad);
                 if let Some(other_rect) = self.rectangles.get(&(id, true))

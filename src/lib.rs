@@ -24,3 +24,5 @@ mod platform;
 mod upower;
 
 mod time;
+
+mod tahoe;
