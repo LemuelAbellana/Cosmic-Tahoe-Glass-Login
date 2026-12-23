@@ -1,110 +1,67 @@
 name := 'cosmic-greeter'
-export APPID := 'com.system76.CosmicGreeter'
+
+# Commit of pop-os/cosmic-greeter this source is based on
+upstream := '55719f9'
 
 rootdir := ''
-prefix := '/usr'
+prefix := '/usr/local'
 
-base-dir := absolute_path(clean(rootdir / prefix))
-
-export INSTALL_DIR := base-dir / 'share'
+# Set to 1 to install even if the packaged version does not match
+FORCE := env('FORCE', '')
 
 cargo-target-dir := env('CARGO_TARGET_DIR', 'target')
 bin-src := cargo-target-dir / 'release' / name
-bin-dst := base-dir / 'bin' / name
+bin-dst := clean(rootdir / prefix / 'bin' / name)
+original := clean(rootdir / 'usr/bin' / name)
 
-# Systemd sysusers/tmpfiles components directories
-lib-dir := base-dir / 'lib'
-
-# sysusers.d
-sysusers-src := 'debian' / name + '.sysusers'
-sysusers-dst := lib-dir / 'sysusers.d' / name + '.conf'
-# tmpfiles.d
-tmpfiles-src := 'debian' / name + '.tmpfiles'
-tmpfiles-dst := lib-dir / 'tmpfiles.d' / name + '.conf'
-
-daemon-src := cargo-target-dir / 'release' / name + '-daemon'
-daemon-dst := base-dir / 'bin' / name + '-daemon'
-
-start-src := name + '-start.sh'
-start-dst := base-dir / 'bin' / name + '-start'
-
-dbus-src := 'dbus' / APPID + '.conf'
-dbus-dst := base-dir / 'share' / 'dbus-1' / 'system.d' / APPID + '.conf'
-
-# Default recipe which runs `just build-release`
+# Default recipe, runs `just build-release`
 default: build-release
 
-# Runs `cargo clean`
-clean:
-    cargo clean
+# Compile with the release profile
+build-release *args:
+    cargo build --release {{args}}
 
-# `cargo clean` and removes vendored dependencies
-clean-dist: clean
-    rm -rf .cargo vendor vendor.tar
-
-# Compiles with debug profile
-build-debug *args:
-    cargo build --all {{args}}
-
-# Compiles with release profile
-build-release *args: (build-debug '--release' args)
-
-# Compiles release profile with vendored dependencies
-build-vendored *args: vendor-extract (build-release '--frozen --offline' args)
-
-# Runs a clippy check
+# Run clippy
 check *args:
-    cargo clippy --all-features {{args}} -- -W clippy::pedantic
+    cargo clippy --all-features {{args}}
 
-# Runs a clippy check with JSON message format
-check-json: (check '--message-format=json')
+# Run the tests
+test *args:
+    cargo test --lib {{args}}
 
+# Preview the login screen in a window (the password is "password"; the power buttons are real)
 mock:
     cargo build --release --example server
-    cosmic-comp {{cargo-target-dir}}/release/examples/server
+    cd '{{cargo-target-dir}}' && cosmic-comp release/examples/server
 
-# Run with debug logs
-run *args:
-    env RUST_LOG=debug RUST_BACKTRACE=full cargo run --release {{args}}
+# Install the built binary next to the original, not over it (run with sudo)
+install:
+    #!/bin/sh
+    set -eu
+    if [ ! -f '{{bin-src}}' ]; then
+        echo "error: {{bin-src}} not found. Run 'just build-release' first, without sudo." >&2
+        exit 1
+    fi
+    if [ ! -x '{{original}}' ]; then
+        echo "error: {{original}} not found. Without the original there is nothing to fall back to." >&2
+        exit 1
+    fi
+    # The greeter reads user data from the packaged cosmic-greeter-daemon, so both must match.
+    version=$(dpkg-query -W -f '${Version}' {{name}} 2>/dev/null || true)
+    case "$version" in
+        *{{upstream}}*) ;;
+        *)
+            echo "This source is based on {{name}} commit {{upstream}}, but the installed package is: ${version:-unknown}" >&2
+            if [ '{{FORCE}}' != 1 ]; then
+                echo "error: versions do not match. To install anyway: sudo just FORCE=1 install" >&2
+                exit 1
+            fi
+            echo "FORCE=1 is set, installing anyway." >&2
+            ;;
+    esac
+    install -Dm0755 '{{bin-src}}' '{{bin-dst}}'
+    echo "Installed {{bin-dst}}"
 
-# Install only debian package required files
-# The sysusers and tmpfiles files are automatically added
-install-debian:
-    install -Dm0755 {{bin-src}} {{bin-dst}}
-    install -Dm0755 {{start-src}} {{start-dst}}
-    install -Dm0755 {{daemon-src}} {{daemon-dst}}
-    install -Dm0755 {{dbus-src}} {{dbus-dst}}
-
-# Installs files
-install: install-debian
-    install -Dm0644 {{sysusers-src}} {{sysusers-dst}}
-    install -Dm0644 {{tmpfiles-src}} {{tmpfiles-dst}}
-
-# Uninstalls installed files
+# Remove the installed binary, so the original is used again (run with sudo)
 uninstall:
-    rm {{start-dst}} {{bin-dst}} {{daemon-dst}} {{dbus-dst}} {{sysusers-dst}} {{tmpfiles-dst}}
-
-# Vendor dependencies locally
-vendor:
-    #!/usr/bin/env sh
-    mkdir -p .cargo
-    cargo vendor --sync Cargo.toml | head -n -1 > .cargo/config.toml
-    echo 'directory = "vendor"' >> .cargo/config.toml
-    echo >> .cargo/config.toml
-    echo '[env]' >> .cargo/config.toml
-    if [ -z "${SOURCE_DATE_EPOCH}" ]; then
-        SOURCE_DATE_EPOCH=$(git log -1 --format='%ct')
-    fi
-    if [ -z "${SOURCE_GIT_HASH}" ]; then
-        SOURCE_GIT_HASH=$(git rev-parse HEAD)
-    fi
-    source_date="$(date -d "@${SOURCE_DATE_EPOCH}" "+%Y-%m-%d")"
-    echo "VERGEN_GIT_COMMIT_DATE = \"${source_date}\"" >> .cargo/config.toml
-    echo "VERGEN_GIT_SHA = \"${SOURCE_GIT_HASH}\"" >> .cargo/config.toml
-    tar pcf vendor.tar .cargo vendor
-    rm -rf .cargo vendor
-
-# Extracts vendored dependencies
-vendor-extract:
-    rm -rf vendor
-    tar pxf vendor.tar
+    rm -f '{{bin-dst}}'
